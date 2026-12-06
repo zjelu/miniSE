@@ -102,7 +102,7 @@ using EntryMap = std::map<std::string, Entry, std::less<>>;
     std::optional<std::string> get(std::string_view key);
     bool remove(std::string_view key);
     PendingTable createNewTable(bool isCompacte = false);
-    bool recover();
+    Status recover();
 
     //flush是把memtable写入磁盘
     bool flush();
@@ -185,8 +185,5 @@ private:
         test_pause_point_=point;
     }
 
-    void reset(){
-
-    }
 };
 

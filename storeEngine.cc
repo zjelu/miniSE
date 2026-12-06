@@ -1,4 +1,5 @@
 #include "storeEngine.hpp"
+#include "common/status.h"
 #include <atomic>
 #include <chrono>
 #include <filesystem>
@@ -6,8 +7,37 @@
 
 //类外定义嵌套结构体
 
-
+//写入二进制格式
 bool StoreEngine::put(std::string key, std::string value){
+   
+    try{
+        std::lock_guard<std::mutex> lock(state_mu_);
+        if (!wal_->appendPut(key, value).ok()) {
+            return false;
+        }
+
+        if (!wal_->newsync().ok()) {
+            return false;
+        }
+        memtable_.put(key,value);
+        //如果memtable_太大，就自动flush
+        if(memtable_.approximateMemoryUsage()>16*1024*1024)
+        {
+            return flushLocked();
+        }
+        LOG_DEBUG("StoreEngine::put sucessful");
+        return true;
+    }catch (const std::exception& e) {
+    std::cerr << "[put] exception: " << e.what() << '\n';
+    return false;
+    }
+    catch (...) {
+        std::cerr << "[put] unknown exception\n";
+        return false;
+    }
+}
+
+/*bool StoreEngine::newput(std::string key, std::string value){
     std::ostringstream out;
     out << "PUT " << key << ' ' << value << '\n';
     std::string input = out.str();
@@ -31,16 +61,19 @@ bool StoreEngine::put(std::string key, std::string value){
         std::cerr << "[put] unknown exception\n";
         return false;
     }
-}
+}*/
 
 bool StoreEngine::remove(std::string_view key){ 
-    std::ostringstream out;
-    out << "DEL " << key << '\n';
-    std::string input = out.str();
+    
    try{
     std::lock_guard<std::mutex> lock(state_mu_);
-   if (!wal_->append(input)) return false;
-   if (!wal_->sync())  return false;
+    if (!wal_->appendDelete(key).ok()) {
+    return false;
+    }
+
+    if (!wal_->newsync().ok()) {
+        return false;
+    }
 
     memtable_.remove(key);
     return true;
@@ -68,7 +101,7 @@ std::optional<std::string> StoreEngine::
     }
     for (auto it = sstables_.rbegin(); it != sstables_.rend(); ++it) {
         Record record{};
-        auto status = it->table->look(key, record);
+        auto status = it->table->fastLook(key, record);
 
         switch (status) {
         case LookupState::Found:
@@ -89,37 +122,42 @@ std::optional<std::string> StoreEngine::
      return std::nullopt;
 }
 
-bool StoreEngine::recover(){
-    if (!wal_->rewindForReplay()) {
-        return false;
-    }
-    std::string line;
-    while(true){
-        ReadResult status = wal_->readLine(line);
-        //完整记录 → 解析 → 直接修改 memtable_ → 下一轮
-       if(status == ReadResult::Line){
 
-           LogRecord record = wal_->parse(line);
-           
-           switch(record.type){
-               case(OpType::PUT):
-               memtable_.put(record.key,record.value);
-               break;
-               
-               case(OpType::DEL):
-               memtable_.remove(record.key);
-               break;
-               
-               case(OpType::INVALID):
-            LOG_DEBUG("[OpType] type=INVALID");
-               return false;
-            }
-        }
-        //读取失败或记录不完整 → 返回失败
-        if(status == ReadResult::EndOfFile) return true;
-        if (status != ReadResult::Line) return false;     
+Status StoreEngine::recover() {
+    auto status = wal_->rewindForReplay();
+    if (!status.ok()) {
+        return status;
     }
-    return false;
+
+    for (;;) {
+        LogRecord record;
+        WalReadState eof;
+        //bool eof = false;
+
+        status = wal_->readNext(record, eof);
+        if (!status.ok()) {
+            return status;
+        }
+
+        if (eof==WalReadState::End) {
+            return Status::OK();
+        }
+
+        switch (record.type) {
+        case OpType::PUT:
+            memtable_.put(record.key, record.value);
+            break;
+
+        case OpType::DEL:
+            memtable_.remove(record.key);
+            break;
+
+        default:
+            return Status::Corruption(
+                "Unexpected WAL operation during recovery"
+            );
+        }
+    }
 }
 
 //开始把sstable中的数据都写入sstables_，writeTable实现写入文件
@@ -207,7 +245,6 @@ PendingTable StoreEngine::createNewTable(bool isCompacte) {
     return std::string(buf);
 }
 
-
 bool StoreEngine::open(const std::string& dir){
 
     namespace fs = std::filesystem;
@@ -264,7 +301,8 @@ bool StoreEngine::open(const std::string& dir){
         sstables_.push_back(std::move(table));
     }
 
-   if (!recover()) {
+    auto status = recover();
+   if (!status.ok()) {
     std::cerr << "MemTable recovery failed\n";
     return false;
     }

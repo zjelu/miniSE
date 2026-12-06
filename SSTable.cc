@@ -41,7 +41,7 @@ LookupState SSTable::fastLook(std::string_view key,Record& record){
             ? sparse_index[next].offset
             : data_end_offset_;
 
-    while(next_read_offset_<=end_offset){
+    while(next_read_offset_< end_offset){
         auto result = readRecord(temp);
         if(result==ReadResult::EndOfFile){
         LOG_DEBUG("[SSTablelook] result==ReadResult::EndOfFile");
