@@ -62,7 +62,7 @@ class WALLog{
         std::string_view value);
 
     Status appendDelete(std::string_view key);
-
+    Status truncateIncompleteTail();
 
     
     

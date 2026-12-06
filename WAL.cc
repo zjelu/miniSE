@@ -347,7 +347,6 @@ Status WALLog::readFrame(
         replay_file_size_ - replay_offset_
     );
 
-
     // 1. 正好在帧边界结束。
     if (remaining == 0) {
         state = WalReadState::End;
@@ -383,7 +382,7 @@ Status WALLog::readFrame(
     // 5. 检查范围后再分配内存。
     if (payload_size > remaining - kHeaderSize) {
         state = WalReadState::IncompleteTail;
-        return Status::OK();//为什么异常的情况也要返回Status::OK()
+        return Status::OK(); //为什么异常的情况也要返回Status::OK()
     }
 
     // 前面已经限制每个字段最多 16 MiB，
@@ -392,7 +391,6 @@ Status WALLog::readFrame(
         kHeaderSize + static_cast<std::size_t>(payload_size);
 
     frame.resize(frame_size);
-
     std::memcpy(
         frame.data(),
         header.data(),
@@ -452,6 +450,10 @@ Status WALLog::decodeWalRecord(
     LogRecord record;
     if (type_byte != 0 && type_byte != 1) {
         return Status::Corruption("Invalid WAL operation");
+    }
+
+    if (type_byte == 1 && value_len != 0) {
+        return Status::Corruption("DEL must have an empty value");
     }
 
     record.type = type_byte == 0 ? OpType::PUT : OpType::DEL;
@@ -677,5 +679,47 @@ Status WALLog::appendPut(
 
 Status WALLog::appendDelete(std::string_view key){
     return appendRecord(OpType::DEL, key, {});
+}
+
+
+Status WALLog::truncateIncompleteTail(){
+
+    if (write_failed_) {
+        return Status::IOError(
+            "WAL truncation refused after an I/O failure"
+        );
+    }
+
+    while (::ftruncate(fd_, replay_offset_) == -1) {
+        const int error = errno;
+        if (error == EINTR) {
+            continue;
+        }
+
+        write_failed_ = true;
+        return Status::IOError(
+            "truncate WAL failed: errno=" + std::to_string(error)
+        );
+    }
+
+    while (::lseek(fd_, replay_offset_, SEEK_SET) == -1) {
+        const int error = errno;
+        if (error == EINTR) {
+            continue;
+        }
+
+        write_failed_ = true;
+        return Status::IOError(
+            "seek WAL failed: errno=" + std::to_string(error)
+        );
+    }
+
+    if(!this->newsync().ok()){
+        return Status::IOError("failed to sync when truncateIncompleteTail");
+    } 
+
+    replay_file_size_ = replay_offset_;
+    return Status::OK();
+
 }
 

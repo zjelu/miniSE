@@ -138,6 +138,10 @@ Status StoreEngine::recover() {
         if (!status.ok()) {
             return status;
         }
+        //丢弃残缺的尾部记录，保留前面的内容
+        if (eof == WalReadState::IncompleteTail) {
+            return wal_->truncateIncompleteTail();
+        }
 
         if (eof==WalReadState::End) {
             return Status::OK();
@@ -178,6 +182,7 @@ bool StoreEngine::flushLocked(){
     if (!pending.table->sync()) {
         return false;
     }
+
     std::error_code ec;
     //不太理解，这里是修改了内存中的名字吗？rename如何影响到磁盘的呢？
     std::filesystem::rename(
@@ -206,8 +211,7 @@ bool StoreEngine::flushLocked(){
     requestCompactionLocked();
 
     memtable_.clear();
-
-    return true;
+    return wal_->resetAfterFlush();
 }
 
 PendingTable StoreEngine::createNewTable(bool isCompacte) {

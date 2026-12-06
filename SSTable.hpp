@@ -1,5 +1,8 @@
 /*因为 MemTable 不会每次写入都立刻生成 SSTable。在这段等待期间，
 如果进程崩溃，内存数据就丢了，WAL 用来恢复这部分数据。*/
+/*
+WAL 不负责转换成 SSTable；真正写入 SSTable 的数据来自 MemTable，
+由 StoreEngine 协调。*/
 
 /*为什么有 WAL，还需要 SSTable？ 因为日志中可能有大量重复更新。
 直接靠 WAL 查询一个 key，朴素实现需要扫描日志才能确定最新值；
@@ -47,7 +50,6 @@ class SSTable{
 using EntryMap = std::map<std::string, Entry, std::less<>>;
 
     public:
-
     // 新 SSTable：要求文件不存在，否则报 File exists
     explicit SSTable(const std::string& path, OpenMode mode){
     int flags = mode == OpenMode::CreateNew
@@ -112,6 +114,8 @@ using EntryMap = std::map<std::string, Entry, std::less<>>;
     bool rewind();
 
     private:
+    int fd_=-1;
+
     bool writeUint32LE(std::uint32_t value);
     ReadResult readUint32LE(std::uint32_t& value);
 
@@ -131,7 +135,7 @@ using EntryMap = std::map<std::string, Entry, std::less<>>;
     bool appendBytes(const void* data, size_t size);//向内存缓冲区追加字节；必要时触发写出
     bool flushWriteBuffer();//使用 write() 将缓冲区剩余字节全部写入 fd，处理短写及 EINTR
 
-    int fd_=-1;
+  
     //新添的读缓冲区的设计，这样能够避免直接调用IO读取
     static constexpr size_t buffer_size = 16*1024;
     std::vector<char> read_buffer_ = std::vector<char>(buffer_size);
