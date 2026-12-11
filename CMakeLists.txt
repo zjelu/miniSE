@@ -9,13 +9,13 @@ find_package(ZLIB REQUIRED)
 
 # ---------- 基础配置 ----------
 
-# 全局要求使用 C++17（对应 g++ -std=c++17）
-set(CMAKE_CXX_STANDARD 17)
+# 全局要求使用 C++20（对应 g++ -std=c++20）
+set(CMAKE_CXX_STANDARD 20)
 
-# 强制编译器必须支持 C++17，不允许悄悄降级到 C++14/11
+# 强制编译器必须支持 C++20，不允许悄悄降级到 C++14/11
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-# 关闭编译器私有扩展（使用标准 -std=c++17，而不是 -std=gnu++17）
+# 关闭编译器私有扩展（使用标准 -std=c++20，而不是 -std=gnu++20）
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 # 定义一个布尔开关，默认 OFF；配置时可用 -DENABLE_TSAN=ON 打开

@@ -41,7 +41,26 @@ struct BigValue{
     BigValue(BigValue&&) noexcept { std::cerr << "move ctor\n"; }
 };
 
-template <typename Key, typename Value>
+struct TransparentStringHash {
+    using is_transparent = void;                  // 缺一不可
+
+    std::size_t operator()(std::string_view sv) const noexcept {
+        return std::hash<std::string_view>{}(sv);
+    }
+    std::size_t operator()(const std::string& s) const noexcept {
+        return operator()(std::string_view{s});
+    }
+    std::size_t operator()(const char* s) const noexcept {
+        return operator()(std::string_view{s});
+    }
+};
+
+
+template <
+    typename Key,
+    typename Value,
+    typename Hash    = std::hash<Key>,        // 默认：标准哈希
+    typename KeyEqual = std::equal_to<Key>>   // 默认：标准相等
 class LRU{
     public:
 
@@ -141,7 +160,7 @@ class LRU{
     List lru_list_;
 
     //哈希表存list迭代器和对应的key
-    std::unordered_map<Key, typename List::iterator> index_;
+    std::unordered_map<Key, typename List::iterator, Hash, KeyEqual> index_;
     size_t max_size_=3;
     size_t hit_count=0;
     size_t miss_count=0;

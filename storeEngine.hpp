@@ -139,7 +139,8 @@ private:
     std::vector<TableHandle> sstables_;
 
     
-    LRU<std::string, std::string> lru_;
+   LRU<std::string, std::string,TransparentStringHash, std::equal_to<>> lru_;
+
     Compaction compaction;
     
     

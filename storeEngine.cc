@@ -53,12 +53,14 @@ bool StoreEngine::remove(std::string_view key){
     }
 
     memtable_.remove(key);
+    lru_.erase(key);
 
-    std::shared_ptr<const std::string> out;
+    /*std::shared_ptr<const std::string> out;
     auto it = lru_.find(key,out);        // 无临时 string
     if (it == ReadStatus::Hit) {
         lru_.erase(key);              // O(1)，无分配
-    }
+    }*/
+    
     return true;
 
    }catch(...){
