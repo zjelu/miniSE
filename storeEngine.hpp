@@ -5,6 +5,8 @@
 #include "SSTable.hpp"
 #include "compaction.hpp"
 #include "crash_point.hpp"
+#include "LRU.hpp"
+
 
 
 #include <sstream>
@@ -135,6 +137,9 @@ private:
     MemTable memtable_;
     std::unique_ptr<WALLog> wal_;
     std::vector<TableHandle> sstables_;
+
+    
+    LRU<std::string, std::string> lru_;
     Compaction compaction;
     
     

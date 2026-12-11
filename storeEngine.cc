@@ -15,7 +15,6 @@ bool StoreEngine::put(std::string key, std::string value){
         if (!wal_->appendPut(key, value).ok()) {
             return false;
         }
-
         if (!wal_->newsync().ok()) {
             return false;
         }
@@ -26,6 +25,9 @@ bool StoreEngine::put(std::string key, std::string value){
             return flushLocked();
         }
         LOG_DEBUG("StoreEngine::put sucessful");
+
+        //尝试更新lru,因为有了新值，所以把可能的旧值erase
+        lru_.erase(key);
         return true;
     }catch (const std::exception& e) {
     std::cerr << "[put] exception: " << e.what() << '\n';
@@ -37,31 +39,6 @@ bool StoreEngine::put(std::string key, std::string value){
     }
 }
 
-/*bool StoreEngine::newput(std::string key, std::string value){
-    std::ostringstream out;
-    out << "PUT " << key << ' ' << value << '\n';
-    std::string input = out.str();
-    try{
-        std::lock_guard<std::mutex> lock(state_mu_);
-       if (!wal_->append(input)) return false;
-       if (!wal_->sync()) return false;
-        memtable_.put(key,value);
-        //如果memtable_太大，就自动flush
-        if(memtable_.approximateMemoryUsage()>16*1024*1024)
-        {
-            return flushLocked();
-        }
-        LOG_DEBUG("StoreEngine::put sucessful");
-        return true;
-    }catch (const std::exception& e) {
-    std::cerr << "[put] exception: " << e.what() << '\n';
-    return false;
-    }
-    catch (...) {
-        std::cerr << "[put] unknown exception\n";
-        return false;
-    }
-}*/
 
 bool StoreEngine::remove(std::string_view key){ 
     
@@ -76,7 +53,14 @@ bool StoreEngine::remove(std::string_view key){
     }
 
     memtable_.remove(key);
+
+    std::shared_ptr<const std::string> out;
+    auto it = lru_.find(key,out);        // 无临时 string
+    if (it == ReadStatus::Hit) {
+        lru_.erase(key);              // O(1)，无分配
+    }
     return true;
+
    }catch(...){
     LOG_DEBUG("StoreEngine::remove failed");
     return false;
@@ -99,6 +83,19 @@ std::optional<std::string> StoreEngine::
     case LookupState::Error:
         throw std::runtime_error("MemTable lookup failed");
     }
+
+   //如果memtable中没有找到，就去LRU中寻找
+  std::shared_ptr<const std::string> out;
+   auto readState = lru_.read(key,out);
+   switch (readState) {
+    case ReadStatus::Hit:
+        return *out;
+    case ReadStatus::Deleted:
+        return std::nullopt;
+    case ReadStatus::Miss:
+        break;
+    }
+
     for (auto it = sstables_.rbegin(); it != sstables_.rend(); ++it) {
         Record record{};
         auto status = it->table->fastLook(key, record);

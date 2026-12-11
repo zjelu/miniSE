@@ -90,7 +90,6 @@ using EntryMap = std::map<std::string, Entry, std::less<>>;
         }
     }
 
-
     ~SSTable(){
         if(fd_>=0){
             close(fd_);
